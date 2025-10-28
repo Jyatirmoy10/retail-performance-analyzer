@@ -1,0 +1,18 @@
+{
+    "users": {
+        "admin": "admin123",
+        "jeet": "jeet2025",
+        "manager": "manager@123",
+        "analyst": "analyst@123"
+    },
+    "roles": {
+        "admin": "admin",
+        "jeet": "admin",
+        "manager": "manager",
+        "analyst": "user"
+    },
+    "last_login": {
+        "jeet": "2025-10-28 11:45:04",
+        "admin": "2025-10-28 12:23:10"
+    }
+}

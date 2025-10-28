@@ -1,0 +1,44 @@
+Section,Description
+Project Title,Retail Analytics Dashboard using Streamlit
+Objective,To develop a data-driven Streamlit web application that analyzes retail sales data and generates insights for business decision-making.
+Tech Stack,Python, Streamlit, Pandas, Plotly, ReportLab, JSON, Git, Azure (for deployment)
+Environment,Virtual Environment with isolated dependencies (retail_env)
+Data Source,CSV-based retail dataset containing customer, product, and sales information.
+
+Core Functionalities,"1. Secure login system with session management and inactivity timeout.
+2. Role-based access control (Admin, Manager, User).
+3. Dynamic data filters: Gender, Product Category, and Date Range.
+4. KPI display for Revenue, Average Order Value, Repeat Rate, and Customer Lifetime Value.
+5. Interactive visualizations using Plotly (bar, line, and scatter charts).
+6. Admin panel for managing user roles and datasets.
+7. PDF report generation (Full or Summary mode).
+8. Configurable JSON-based system settings.
+9. Streamlit Cloud deployment compatibility."
+
+Files Structure,"- streamlit_dashboard.py → Main application file.
+- config.json → Configuration file for roles and user management.
+- users.json → User credentials and roles.
+- data/retail_sales_cleaned_eda.csv → Retail dataset.
+- requirements.txt → Python dependencies.
+- README.md → Project overview and setup guide.
+- .gitignore → Ignore unnecessary files during deployment."
+
+Deployment Steps,"1. Initialize a Git repository and push the project code to GitHub.
+2. Visit https://share.streamlit.io and connect your GitHub repository.
+3. Select the main branch and set streamlit_dashboard.py as the entry file.
+4. Add environment variables if needed.
+5. Deploy and launch the application."
+
+Key Insights,"- Visualization reveals peak sales months and category-wise performance.
+- Gender-based revenue comparison highlights purchasing trends.
+- CLV metric helps identify customer retention trends.
+- Managerial and admin roles allow layered access for business insights."
+
+Future Enhancements,"1. Integration with SQL or cloud databases (Azure SQL / MySQL).
+2. Real-time data streaming and updates.
+3. Automated email delivery of KPI reports.
+4. Integration with Power BI or Tableau dashboards.
+5. Predictive analytics for sales forecasting."
+
+Project Status,Completed Successfully
+Developer,Jyatirmoy Dey

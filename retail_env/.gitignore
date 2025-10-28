@@ -1,0 +1,36 @@
+# Python ignores
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.db
+*.sqlite3
+
+# Virtual Environment
+env/
+.venv/
+
+# Jupyter / Logs / Temp
+.ipynb_checkpoints/
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+
+# Streamlit / Cache / Temp files
+.streamlit/
+.streamlit/secrets.toml
+.cache/
+tmp/
+*.zip
+
+
+# Personal / Local Config
+config.json
+users.json
+
+# VS Code / IDEs
+.vscode/
+.idea/
+*.code-workspace
