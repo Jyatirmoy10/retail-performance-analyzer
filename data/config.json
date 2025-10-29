@@ -1,0 +1,12 @@
+{
+    "settings": {
+        "title": "Retail Performance Analyzer",
+        "logo": "https://cdn-icons-png.flaticon.com/512/2331/2331970.png",
+        "dataset_paths": {
+            "raw": "C:\\Users\\deyjy\\OneDrive\\Desktop\\Retail_Analytics_Project\\data\\retail_sales_dataset.csv",
+            "cleaned": "C:\\Users\\deyjy\\OneDrive\\Desktop\\Retail_Analytics_Project\\data\\retail_sales_cleaned.csv",
+            "eda": "C:\\Users\\deyjy\\OneDrive\\Desktop\\Retail_Analytics_Project\\data\\retail_sales_cleaned_eda.csv",
+            "kpi": "C:\\Users\\deyjy\\OneDrive\\Desktop\\Retail_Analytics_Project\\data\\kpi_summary.csv"
+        }
+    }
+}

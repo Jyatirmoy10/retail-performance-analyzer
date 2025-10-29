@@ -1,4 +1,5 @@
 # streamlit_dashboard.py
+# Final updated full app (JSON auth, dataset autodetect, role-based access, export, admin)
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -17,33 +18,44 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image, Tabl
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 
-# Optional forecasting
-from sklearn.linear_model import LinearRegression
+# Optional forecasting (light)
+try:
+    from sklearn.linear_model import LinearRegression
+except Exception:
+    LinearRegression = None
 
-
-# Paths (relative to this file)
+# --------------------------
+# Paths and constants
+# --------------------------
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-REPO_ROOT = os.path.abspath(os.path.join(APP_DIR, os.pardir))  # repo root if app in streamlit_app/
+REPO_ROOT = os.path.abspath(os.path.join(APP_DIR, os.pardir))
 if not os.path.exists(REPO_ROOT):
     REPO_ROOT = APP_DIR
 
 DATA_DIR = os.path.join(REPO_ROOT, "data")
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
-APP_DATA_DIR = APP_DIR  # store users/config/logs alongside script
+APP_DATA_DIR = APP_DIR  # users.json, config.json stored next to script
 
 USERS_JSON = os.path.join(APP_DATA_DIR, "users.json")
 CONFIG_JSON = os.path.join(APP_DATA_DIR, "config.json")
 LOGS_JSON = os.path.join(APP_DATA_DIR, "logs.json")
-DEFAULT_DATA = os.path.join(DATA_DIR, "retail_sales_cleaned_eda.csv")
 
-LOGO_URL_DEFAULT = "https://cdn-icons-png.flaticon.com/512/3595/3595455.png"
+# Candidate dataset names (in order of preference)
+CANDIDATE_DATASETS = [
+    os.path.join(DATA_DIR, "retail_sales_cleaned_eda.csv"),
+    os.path.join(DATA_DIR, "retail_sales_cleaned.csv"),
+    os.path.join(DATA_DIR, "retail_sales_dataset.csv"),
+]
+KPI_SUMMARY = os.path.join(DATA_DIR, "kpi_summary.csv")
 
+DEFAULT_LOGO = "https://cdn-icons-png.flaticon.com/512/3595/3595455.png"
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(BACKUP_DIR, exist_ok=True)
 os.makedirs(APP_DATA_DIR, exist_ok=True)
 
-
+# --------------------------
 # Safe JSON helpers
+# --------------------------
 def safe_read_json(path):
     try:
         if not os.path.exists(path) or os.path.getsize(path) == 0:
@@ -61,14 +73,22 @@ def safe_write_json(path, data):
     except Exception:
         return False
 
+# --------------------------
 # Config management
+# --------------------------
 def default_config():
+    # minimal config; active_dataset set if candidate exists
+    active = None
+    for p in CANDIDATE_DATASETS:
+        if os.path.exists(p):
+            active = p
+            break
     return {
-        "active_dataset": DEFAULT_DATA if os.path.exists(DEFAULT_DATA) else None,
+        "active_dataset": active,
         "upload_logs": [],
         "settings": {
             "title": "Retail Analytics Dashboard",
-            "logo": LOGO_URL_DEFAULT,
+            "logo": DEFAULT_LOGO,
             "session_timeout_min": 30,
             "maintenance_mode": False
         }
@@ -79,10 +99,12 @@ def load_config():
     if not cfg:
         cfg = default_config()
         safe_write_json(CONFIG_JSON, cfg)
+    # ensure keys
     cfg.setdefault("upload_logs", [])
-    settings = cfg.setdefault("settings", {})
+    cfg.setdefault("settings", {})
+    settings = cfg["settings"]
     settings.setdefault("title", "Retail Analytics Dashboard")
-    settings.setdefault("logo", LOGO_URL_DEFAULT)
+    settings.setdefault("logo", DEFAULT_LOGO)
     settings.setdefault("session_timeout_min", 30)
     settings.setdefault("maintenance_mode", False)
     cfg["settings"] = settings
@@ -96,11 +118,15 @@ def get_active_data_path():
     path = cfg.get("active_dataset")
     if path and os.path.exists(path):
         return path
-    if os.path.exists(DEFAULT_DATA):
-        return DEFAULT_DATA
+    # fallback to candidates
+    for p in CANDIDATE_DATASETS:
+        if os.path.exists(p):
+            return p
+    # fallback to KPI summary if special (but not as main dataset)
     return None
 
 def set_active_dataset(new_path, uploader):
+    # backup current active
     active = get_active_data_path()
     if active and os.path.exists(active):
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -126,8 +152,9 @@ def set_active_dataset(new_path, uploader):
     except Exception:
         pass
 
-
+# --------------------------
 # Activity logs
+# --------------------------
 def log_activity(user, action, details=None):
     logs = safe_read_json(LOGS_JSON) or []
     logs.append({
@@ -142,8 +169,9 @@ def load_activity_logs(limit=200):
     logs = safe_read_json(LOGS_JSON) or []
     return logs[-limit:][::-1]
 
-
-# Users (hashed) & migration
+# --------------------------
+# Users & password handling
+# --------------------------
 def hash_password(plain_password, salt=None):
     if salt is None:
         salt = secrets.token_hex(16)
@@ -153,10 +181,10 @@ def hash_password(plain_password, salt=None):
     digest = hashlib.sha256(salted).hexdigest()
     return f"{salt}${digest}"
 
-def verify_password(stored_hash, password_attempt):
+def verify_password(stored_hash, attempt):
     try:
         salt, digest = stored_hash.split("$")
-        attempt_hash = hashlib.sha256(salt.encode("utf-8") + password_attempt.encode("utf-8")).hexdigest()
+        attempt_hash = hashlib.sha256(salt.encode("utf-8") + attempt.encode("utf-8")).hexdigest()
         return secrets.compare_digest(attempt_hash, digest)
     except Exception:
         return False
@@ -165,6 +193,7 @@ def migrate_users_plaintext_to_hashed(users_obj):
     changed = False
     users = users_obj.get("users", {})
     for u, v in list(users.items()):
+        # assume hashed if contains $ and salt length 32 hex
         if isinstance(v, str) and "$" in v and len(v.split("$")[0]) == 32:
             continue
         users[u] = hash_password(v)
@@ -206,8 +235,9 @@ def load_users():
 def save_users(obj):
     return safe_write_json(USERS_JSON, obj)
 
-
-# Data cleanup & loader
+# --------------------------
+# Data loading & cleaning
+# --------------------------
 def standardize_colnames(df):
     df = df.copy()
     df.columns = [str(c).strip().lower().replace(" ", "_") for c in df.columns]
@@ -257,12 +287,14 @@ def clean_loaded_df(df):
             except Exception:
                 pass
 
+    # derive total_amount if missing
     if 'total_amount' not in df.columns:
         if 'quantity' in df.columns and 'price_per_unit' in df.columns:
             df['total_amount'] = pd.to_numeric(df['quantity'], errors='coerce') * pd.to_numeric(df['price_per_unit'], errors='coerce')
         else:
             df['total_amount'] = pd.to_numeric(df.get('total_amount', 0), errors='coerce').fillna(0)
 
+    # numeric coercion
     for col in ['quantity','price_per_unit','total_amount','age']:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors='coerce')
@@ -279,17 +311,19 @@ def clean_loaded_df(df):
 
 @st.cache_data
 def load_data():
-    path = get_active_data_path()
-    if not path:
+    active = get_active_data_path()
+    if not active:
         return pd.DataFrame()
     try:
-        df = pd.read_csv(path)
+        df = pd.read_csv(active)
     except Exception:
         return pd.DataFrame()
     df = clean_loaded_df(df)
     return df
 
-# Upload handler with validation
+# --------------------------
+# Upload handler & validation
+# --------------------------
 REQUIRED_UPLOAD_COLUMNS = ["date", "total_amount", "product_category", "customer_id"]
 
 def validate_uploaded_df(df):
@@ -328,8 +362,9 @@ def handle_upload(uploaded_file, uploader_username):
     log_activity(uploader_username, "upload_dataset", {"file": os.path.basename(dest_path)})
     return True, dest_path
 
-
+# --------------------------
 # PDF helpers
+# --------------------------
 def download_image_to_bytes(url):
     try:
         resp = requests.get(url, timeout=10)
@@ -371,7 +406,7 @@ def create_pdf_with_logo(title, lines, images=None, table_rows=None, logo_bytes=
     return buffer
 
 def generate_pdf_report(filtered_df, role, username, filters_summary, kpis_dict, figures_bytes=None, table_rows=None, title="Retail Business Insights Report"):
-    logo_bytes = download_image_to_bytes(load_config()["settings"].get("logo", LOGO_URL_DEFAULT))
+    logo_bytes = download_image_to_bytes(load_config()["settings"].get("logo", DEFAULT_LOGO))
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     meta = [
         f"Generated by: {username}",
@@ -385,8 +420,9 @@ def generate_pdf_report(filtered_df, role, username, filters_summary, kpis_dict,
     log_activity(username, "export_pdf", {"role": role})
     return pdf_buf
 
-
-# Session defaults and theme
+# --------------------------
+# Session defaults (theme removed)
+# --------------------------
 def init_session_defaults():
     if "authenticated" not in st.session_state:
         st.session_state["authenticated"] = False
@@ -400,21 +436,11 @@ def init_session_defaults():
         st.session_state["last_page"] = "Dashboard"
     if "filters" not in st.session_state:
         st.session_state["filters"] = {}
-    if "theme" not in st.session_state:
-        st.session_state["theme"] = "light"
 init_session_defaults()
 
-def apply_theme_css():
-    if st.session_state.get("theme","light") == "dark":
-        dark_css = """
-        <style>
-        .main { background-color: #0e1117; color: #c9d1d9; }
-        .stButton>button { background-color: #1f6feb; color: white; }
-        </style>
-        """
-        st.markdown(dark_css, unsafe_allow_html=True)
-
+# --------------------------
 # Auth UI
+# --------------------------
 def login_ui():
     cfg = load_config()
     st.set_page_config(page_title=cfg["settings"].get("title","Retail Analytics Dashboard"), layout="wide")
@@ -438,12 +464,13 @@ def login_ui():
                 users_data.setdefault("last_login", {})[username] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 save_users(users_data)
                 log_activity(username, "login", {})
-                st.experimental_rerun()
+                st.rerun()
             else:
                 st.error("Invalid credentials")
 
     st.markdown("---")
-    st.info("Default accounts: admin/admin123  |  jeet/jeet2025  |  manager/manager@123  |  analyst/analyst@123")
+    # do NOT display default credentials on UI (secure)
+    # If you want to show them locally for development, set a flag in config and check it here.
 
 def logout_action():
     username = st.session_state.get("username","unknown")
@@ -452,7 +479,7 @@ def logout_action():
         if k in st.session_state:
             del st.session_state[k]
     init_session_defaults()
-    st.experimental_rerun()
+    st.rerun()
 
 def check_session_timeout():
     cfg = load_config()
@@ -463,13 +490,15 @@ def check_session_timeout():
             st.warning("Session timed out. Logging out.")
             logout_action()
 
-
-# Forecasting helper (simple linear regression on monthly totals)
+# --------------------------
+# Forecast helper (simple)
+# --------------------------
 def forecast_next_months(filtered_df, months_ahead=3):
-    # Aggregate monthly revenue
+    if LinearRegression is None:
+        return None
     monthly = filtered_df.groupby(filtered_df['date'].dt.to_period('M'))['total_amount'].sum().reset_index()
     if monthly.empty or monthly.shape[0] < 3:
-        return None  # not enough data
+        return None
     monthly['month_ts'] = monthly['date'].dt.to_timestamp()
     monthly = monthly.sort_values('month_ts')
     monthly['idx'] = np.arange(len(monthly))
@@ -480,7 +509,6 @@ def forecast_next_months(filtered_df, months_ahead=3):
         model.fit(X, y)
         future_idx = np.arange(len(monthly), len(monthly)+months_ahead).reshape(-1,1)
         preds = model.predict(future_idx)
-        # build DataFrame for plotting
         last_month = monthly['month_ts'].max()
         future_months = [ (last_month + pd.DateOffset(months=i+1)).strftime('%Y-%m') for i in range(months_ahead) ]
         forecast_df = pd.DataFrame({"month": future_months, "predicted_revenue": preds})
@@ -488,7 +516,9 @@ def forecast_next_months(filtered_df, months_ahead=3):
     except Exception:
         return None
 
-# Pages
+# --------------------------
+# Pages: Dashboard, Data Management, Admin, About
+# --------------------------
 def dashboard_page():
     check_session_timeout()
     cfg = load_config()
@@ -497,7 +527,6 @@ def dashboard_page():
         return
 
     st.title(cfg["settings"].get("title","Retail Analytics Dashboard"))
-    apply_theme_css()
     df = load_data()
     if df.empty:
         st.warning("No active dataset found. Upload one in Data Management or place a default CSV in data/ directory.")
@@ -507,7 +536,7 @@ def dashboard_page():
     role = st.session_state.get("role","user")
 
     st.sidebar.header("Filters")
-    # date
+    # date selection
     if 'date' in df.columns and df['date'].notna().sum() > 0:
         min_date = df['date'].min().date()
         max_date = df['date'].max().date()
@@ -544,23 +573,24 @@ def dashboard_page():
 
     # KPIs
     total_revenue = filtered['total_amount'].sum()
-    avg_order_value = filtered['total_amount'].mean()
+    avg_order_value = filtered['total_amount'].mean() if filtered.shape[0] > 0 else 0
     repeat_rate = filtered['customer_id'].duplicated().mean() * 100
     clv = avg_order_value * 5
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Total Revenue (₹)", f"{total_revenue:,.2f}")
-    c2.metric("Avg Order Value (₹)", f"{avg_order_value:,.2f}")
-    c3.metric("Repeat Rate (%)", f"{repeat_rate:.1f}")
-    c4.metric("Customer Lifetime Value (₹)", f"{clv:,.2f}")
+    c1.metric("Total Revenue", f"₹{total_revenue:,.2f}")
+    c2.metric("Avg Order Value", f"₹{avg_order_value:,.2f}")
+    c3.metric("Repeat Rate", f"{repeat_rate:.1f}%")
+    c4.metric("Customer Lifetime Value", f"₹{clv:,.2f}")
 
-    st.markdown("---")
-    # Charts
-    monthly = filtered.groupby(filtered['date'].dt.to_period('M'))['total_amount'].sum().reset_index()
-    if not monthly.empty:
-        monthly['month_ts'] = monthly['date'].dt.to_timestamp()
-        monthly['month_str'] = monthly['month_ts'].dt.strftime('%Y-%m')
-        fig_month = px.line(monthly, x='month_str', y='total_amount', markers=True, title="Monthly Revenue")
+    st.divider()
+    # charts
+    monthly_sales = filtered.groupby(filtered['date'].dt.to_period('M'))['total_amount'].sum().reset_index()
+    monthly_sales['date'] = monthly_sales['date'].dt.to_timestamp()
+    monthly_sales['date_str'] = monthly_sales['date'].dt.strftime('%Y-%m')
+    if not monthly_sales.empty:
+        fig_month = px.line(monthly_sales, x='date_str', y='total_amount', markers=True, title="Monthly Revenue Trend")
+        fig_month.update_xaxes(tickangle=-45)
         st.plotly_chart(fig_month, use_container_width=True)
 
     cat_rev = filtered.groupby('product_category')['total_amount'].sum().reset_index().sort_values('total_amount', ascending=False)
@@ -575,7 +605,7 @@ def dashboard_page():
         fig_age = px.histogram(filtered, x='age', nbins=20, title="Age distribution")
         st.plotly_chart(fig_age, use_container_width=True)
 
-    st.markdown("---")
+    st.divider()
     st.subheader("Filtered Data Preview")
     st.dataframe(filtered.head(20))
 
@@ -611,9 +641,9 @@ def dashboard_page():
         "End Date": str(end.date()) if date_range else "N/A"
     }
 
-    # convert key figures to images if possible
+    # convert some plotly figures to image bytes for PDF
     fig_bytes = []
-    for f in [fig_month if 'fig_month' in locals() else None, fig_cat, fig_gender]:
+    for f in [locals().get("fig_month", None), locals().get("fig_cat", None), locals().get("fig_gender", None)]:
         if f is None:
             continue
         try:
@@ -627,19 +657,20 @@ def dashboard_page():
     if role == "admin":
         if st.button("Export Full PDF"):
             table_rows = [filtered.columns.tolist()] + filtered.head(20).astype(str).values.tolist()
-            pdf = generate_pdf_report(filtered, role, st.session_state.get("username"), filters_summary, kpis, figures_bytes=fig_bytes, table_rows=table_rows)
+            pdf = generate_pdf_report(filtered, role, st.session_state.get('username'), filters_summary, kpis, figures_bytes=fig_bytes, table_rows=table_rows)
             st.download_button("Download Full PDF", data=pdf, file_name=f"full_report_{st.session_state.get('username')}_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf", mime="application/pdf")
     elif role == "manager":
         if st.button("Export Manager PDF"):
-            pdf = generate_pdf_report(filtered, role, st.session_state.get("username"), filters_summary, kpis, figures_bytes=fig_bytes[:2], table_rows=None)
+            pdf = generate_pdf_report(filtered, role, st.session_state.get('username'), filters_summary, kpis, figures_bytes=fig_bytes[:2], table_rows=None)
             st.download_button("Download Manager PDF", data=pdf, file_name=f"manager_report_{st.session_state.get('username')}_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf", mime="application/pdf")
     else:
         if st.button("Export KPI Summary (PDF)"):
-            pdf = generate_pdf_report(filtered, role, st.session_state.get("username"), filters_summary, kpis, figures_bytes=None, table_rows=None, title="KPI Summary")
+            pdf = generate_pdf_report(filtered, role, st.session_state.get('username'), filters_summary, kpis, figures_bytes=None, table_rows=None, title="KPI Summary")
             st.download_button("Download KPI PDF", data=pdf, file_name=f"kpi_{st.session_state.get('username')}_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf", mime="application/pdf")
 
-
-# Data management
+# --------------------------
+# Data management page
+# --------------------------
 def data_management_page():
     st.title("Data Management")
     username = st.session_state.get("username","unknown")
@@ -653,14 +684,14 @@ def data_management_page():
     users_data = load_users()
     role = users_data.get("roles",{}).get(username,"user")
     if role in ["admin","manager"]:
-        uploaded = st.file_uploader("Upload CSV (admin/manager)", type=["csv"])
+        uploaded = st.file_uploader("Upload CSV file (Admin / Manager)", type=["csv"])
         if uploaded:
             with st.expander("Preview uploaded file (first 10 rows)"):
                 try:
                     preview = pd.read_csv(uploaded, nrows=10)
                     st.dataframe(preview)
                 except Exception as e:
-                    st.error(f"Preview failed: {e}")
+                    st.error(f"Cannot preview: {e}")
             confirm = st.checkbox("Confirm and set uploaded file as active dataset")
             if confirm and st.button("Upload & Activate"):
                 success, msg = handle_upload(uploaded, username)
@@ -682,8 +713,9 @@ def data_management_page():
             st.success(f"Restored {sel} as active dataset")
             st.experimental_rerun()
 
-
+# --------------------------
 # Admin panel
+# --------------------------
 def admin_panel():
     st.title("Admin Panel — Users & Settings")
     users_data = load_users()
@@ -748,7 +780,7 @@ def admin_panel():
     cfg = load_config()
     settings = cfg.get("settings", {})
     title = st.text_input("Dashboard title", value=settings.get("title","Retail Analytics Dashboard"))
-    logo = st.text_input("Logo URL", value=settings.get("logo", LOGO_URL_DEFAULT))
+    logo = st.text_input("Logo URL", value=settings.get("logo", DEFAULT_LOGO))
     timeout = st.number_input("Session timeout (minutes)", min_value=1, max_value=240, value=int(settings.get("session_timeout_min",30)))
     maintenance = st.checkbox("Maintenance mode", value=settings.get("maintenance_mode", False))
     if st.button("Save Settings"):
@@ -770,13 +802,15 @@ def admin_panel():
     else:
         st.write("No logs yet.")
 
-# About page
+# --------------------------
+# About
+# --------------------------
 def about_page():
     st.title("About")
     cfg = load_config()
     st.markdown(f"## {cfg['settings'].get('title','Retail Analytics Dashboard')}")
     st.markdown("""
-**Problem statement:** Provide retail managers and analysts with an interactive dashboard to analyze sales, customers and product categories, upload new datasets, and export reports.
+**Purpose:** Interactive dashboard for retail sales analysis, dataset management and role-based reporting.
 
 **Capabilities included:**
 - Data cleaning & standardization
@@ -795,8 +829,9 @@ def about_page():
     st.write(f"- {LOGS_JSON}")
     st.write(f"- data/ directory and backups/")
 
-
-# Simple deployment helpers
+# --------------------------
+# Deployment helpers: requirements/Procfile write (optional)
+# --------------------------
 def write_deployment_files():
     reqs = [
         "streamlit",
@@ -823,15 +858,13 @@ def write_deployment_files():
 
 write_deployment_files()
 
+# --------------------------
 # App controller
+# --------------------------
 def app():
     init_session_defaults()
     cfg = load_config()
     st.set_page_config(page_title=cfg["settings"].get("title","Retail Analytics Dashboard"), layout="wide")
-    # theme
-    theme = st.sidebar.selectbox("Theme", ["light","dark"], index=0 if st.session_state.get("theme","light")=="light" else 1)
-    st.session_state["theme"] = theme
-    apply_theme_css()
 
     if not st.session_state.get("authenticated", False):
         login_ui()
@@ -843,7 +876,7 @@ def app():
     role = st.session_state.get("role","user")
     last_login = load_users().get("last_login",{}).get(username,"Never")
 
-    st.sidebar.image(load_config()["settings"].get("logo", LOGO_URL_DEFAULT), width=80)
+    st.sidebar.image(load_config()["settings"].get("logo", DEFAULT_LOGO), width=80)
     st.sidebar.markdown(f"**User:** {username}")
     st.sidebar.markdown(f"**Role:** {role}")
     st.sidebar.markdown(f"**Last login:** {last_login}")

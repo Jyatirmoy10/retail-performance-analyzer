@@ -1,0 +1,22 @@
+{
+    "admin": {
+        "password": "admin123",
+        "role": "admin",
+        "last_login": null
+    },
+    "jeet": {
+        "password": "jeet123",
+        "role": "admin",
+        "last_login": null
+    },
+    "manager": {
+        "password": "manager123",
+        "role": "manager",
+        "last_login": null
+    },
+    "analyst": {
+        "password": "analyst123",
+        "role": "user",
+        "last_login": null
+    }
+}

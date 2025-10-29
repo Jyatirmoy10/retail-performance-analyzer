@@ -1,37 +1,24 @@
-# 🛒 Retail Analytics Dashboard
+# 🛍️ Retail Performance Analyzer
 
-A Streamlit-based data analytics web app that helps visualize and analyze retail sales performance through interactive dashboards, data uploads, and role-based access.
+An interactive **Retail Analytics Dashboard** built using **Streamlit** to explore and analyze retail sales data.  
+It provides KPIs, insights, and easy data management with secure user access.
+
+---
 
 ## 🚀 Features
-- Secure login system with Admin, Manager, and Analyst roles  
-- Upload and manage retail datasets (CSV)  
-- Interactive sales analytics dashboard  
-- KPIs, charts, and trend analysis  
-- Admin panel for user and data control  
+- Role-based login (Admin, Manager, Analyst)
+- Auto-load cleaned retail dataset
+- Interactive charts & KPI summaries
+- Configuration through `config.json`
+- Streamlit default light/dark theme support
 
-## 🧠 Tech Stack
-- **Frontend:** Streamlit  
-- **Backend:** Python  
-- **Data Handling:** Pandas, NumPy  
-- **Visualization:** Plotly, Matplotlib, Seaborn  
-- **Storage:** JSON / CSV (can be extended to SQL)
+---
 
-## ⚙️ Setup Instructions
+## ⚙️ Run Locally
 ```bash
-# Clone the repository
-git clone https://github.com/<your-username>/Retail_Analytics_Project.git
 cd Retail_Analytics_Project/streamlit_app
-
-# Create virtual environment
-python -m venv retail_env
-retail_env\Scripts\activate  # (Windows)
-
-# Install dependencies
 pip install -r requirements.txt
-
-# Run the app
 streamlit run streamlit_dashboard.py
 
 
-Developed by: Jyatirmoy Dey
-Goal: End-to-end Retail Data Analytics Dashboard Project
+Developed by Jyatirmoy Dey — Retail Analytics Project

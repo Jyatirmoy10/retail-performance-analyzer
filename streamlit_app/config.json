@@ -1,0 +1,10 @@
+{
+    "active_dataset": "C:\\Users\\deyjy\\OneDrive\\Desktop\\Retail_Analytics_Project\\data\\retail_sales_cleaned_eda.csv",
+    "upload_logs": [],
+    "settings": {
+        "title": "Retail Analytics Dashboard",
+        "logo": "https://cdn-icons-png.flaticon.com/512/3595/3595455.png",
+        "session_timeout_min": 30,
+        "maintenance_mode": false
+    }
+}
